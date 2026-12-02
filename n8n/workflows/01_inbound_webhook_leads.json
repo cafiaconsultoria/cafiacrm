@@ -1,0 +1,366 @@
+{
+  "name": "CRM WhatsApp - 01 Inbound Webhook (Leads Recebidos)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-inbound",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "11111111-1111-4111-8111-111111111101",
+      "name": "Webhook - Evolution Inbound",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 340],
+      "webhookId": "whatsapp-inbound"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normaliza e filtra eventos vindos da Evolution API v2\nconst results = [];\n\nfor (const item of $input.all()) {\n  const payload = item.json.body ?? item.json;\n  const event = String(payload?.event || '').toLowerCase();\n  const data = payload?.data || {};\n  const key = data?.key || {};\n  const remoteJid = String(key?.remoteJid || '');\n  const fromMe = Boolean(key?.fromMe);\n\n  // Aceita apenas mensagens recebidas de contatos individuais (ignora grupos, status e ecos próprios)\n  const isMessageUpsert = event === 'messages.upsert' || event === 'messages_upsert';\n  const isGroupOrStatus = remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast' || remoteJid.includes('@newsletter');\n\n  if (!isMessageUpsert || fromMe || !remoteJid || isGroupOrStatus) {\n    results.push({\n      json: {\n        valido: false,\n        motivo: `Evento ignorado: event=${event}, fromMe=${fromMe}, remoteJid=${remoteJid}`\n      }\n    });\n    continue;\n  }\n\n  // Extrai somente dígitos do telefone (ex: 5511999998888)\n  const telefone = remoteJid.split('@')[0].replace(/\\D/g, '');\n  const msgObj = data?.message || {};\n  const texto =\n    msgObj.conversation ||\n    msgObj.extendedTextMessage?.text ||\n    msgObj.imageMessage?.caption ||\n    msgObj.videoMessage?.caption ||\n    msgObj.documentMessage?.caption ||\n    msgObj.buttonsResponseMessage?.selectedDisplayText ||\n    msgObj.listResponseMessage?.title ||\n    '[Mídia ou mensagem sem texto]';\n\n  const pushName = (data?.pushName || '').trim() || 'Lead WhatsApp';\n  const instance = payload?.instance || $env.EVOLUTION_INSTANCE || 'crm-principal';\n  const messageId = key?.id || '';\n\n  results.push({\n    json: {\n      valido: Boolean(telefone),\n      telefone,\n      remoteJid,\n      pushName,\n      mensagem_texto: texto,\n      instance,\n      messageId\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "11111111-1111-4111-8111-111111111102",
+      "name": "Code - Filtrar e Normalizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 340]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-valido",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11111111-1111-4111-8111-111111111103",
+      "name": "IF - Mensagem Valida",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 340]
+    },
+    {
+      "parameters": {},
+      "id": "11111111-1111-4111-8111-111111111104",
+      "name": "NoOp - Ignorar Evento",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [940, 520]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, nome, telefone, status_funil, tags\nFROM leads\nWHERE telefone = $1\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ [$json.telefone] }}"
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111105",
+      "name": "Postgres - Buscar Lead",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [940, 260],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CRM_CREDENTIAL_ID",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-lead-existe",
+              "leftValue": "={{ Boolean($json.id) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11111111-1111-4111-8111-111111111106",
+      "name": "IF - Lead Ja Existe",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1180, 260]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE leads\nSET ultima_interacao = NOW(),\n    nome = CASE WHEN nome IN ('Sem Nome', 'Lead WhatsApp') AND $2 <> '' THEN $2 ELSE nome END\nWHERE id = $1\nRETURNING id, nome, telefone, status_funil;",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $('Code - Filtrar e Normalizar').item.json.pushName] }}"
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111107",
+      "name": "Postgres - Atualizar Interacao Lead",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1440, 140],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CRM_CREDENTIAL_ID",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO historico_mensagens (lead_id, direcao, conteudo, message_id_wa)\nVALUES ($1, 'inbound', $2, $3)\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $('Code - Filtrar e Normalizar').item.json.mensagem_texto, $('Code - Filtrar e Normalizar').item.json.messageId] }}"
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111108",
+      "name": "Postgres - Registrar Inbound Existente",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1700, 140],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CRM_CREDENTIAL_ID",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO leads (nome, telefone, status_funil, tags, ultima_interacao)\nVALUES ($1, $2, 'Novo Lead', ARRAY['whatsapp', 'inbound'], NOW())\nON CONFLICT (telefone) DO UPDATE\nSET ultima_interacao = NOW()\nRETURNING id, nome, telefone, status_funil;",
+        "options": {
+          "queryReplacement": "={{ [$('Code - Filtrar e Normalizar').item.json.pushName, $('Code - Filtrar e Normalizar').item.json.telefone] }}"
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111109",
+      "name": "Postgres - Criar Novo Lead",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1440, 380],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CRM_CREDENTIAL_ID",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO historico_mensagens (lead_id, direcao, conteudo, message_id_wa)\nVALUES ($1, 'inbound', $2, $3)\nRETURNING lead_id;",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $('Code - Filtrar e Normalizar').item.json.mensagem_texto, $('Code - Filtrar e Normalizar').item.json.messageId] }}"
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111110",
+      "name": "Postgres - Registrar Inbound Novo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1680, 380],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CRM_CREDENTIAL_ID",
+          "name": "Postgres CRM"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://evolution-api:8080/message/sendText/{{ $('Code - Filtrar e Normalizar').item.json.instance }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $('Code - Filtrar e Normalizar').item.json.remoteJid, text: 'Olá ' + $('Postgres - Criar Novo Lead').item.json.nome + '! 👋 Recebemos sua mensagem e já registramos seu atendimento no nosso CRM. Em instantes um consultor falará com você!' }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "HTTP Request - Auto-Resposta WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1920, 380]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO historico_mensagens (lead_id, direcao, conteudo, message_id_wa)\nVALUES ($1, 'outbound', $2, $3)\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$('Postgres - Criar Novo Lead').item.json.id, 'Auto-resposta de boas-vindas enviada', $json.key?.id || ''] }}"
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111112",
+      "name": "Postgres - Registrar Outbound Boas-Vindas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [2160, 380],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CRM_CREDENTIAL_ID",
+          "name": "Postgres CRM"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook - Evolution Inbound": {
+      "main": [
+        [
+          {
+            "node": "Code - Filtrar e Normalizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Filtrar e Normalizar": {
+      "main": [
+        [
+          {
+            "node": "IF - Mensagem Valida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Mensagem Valida": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Buscar Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "NoOp - Ignorar Evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Buscar Lead": {
+      "main": [
+        [
+          {
+            "node": "IF - Lead Ja Existe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Lead Ja Existe": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Atualizar Interacao Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres - Criar Novo Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Atualizar Interacao Lead": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Registrar Inbound Existente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Criar Novo Lead": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Registrar Inbound Novo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Registrar Inbound Novo": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Auto-Resposta WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request - Auto-Resposta WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Registrar Outbound Boas-Vindas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

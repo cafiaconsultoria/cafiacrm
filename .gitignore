@@ -1,0 +1,14 @@
+# Segredos locais
+.env
+
+# Dados locais persistentes caso utilize bind mounts no futuro
+data/
+postgres_data/
+redis_data/
+n8n_data/
+evolution_instances/
+
+# Logs e arquivos temporários
+*.log
+.DS_Store
+Thumbs.db

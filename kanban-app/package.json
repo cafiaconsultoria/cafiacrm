@@ -1,0 +1,13 @@
+{
+  "name": "cafiacrm-kanban",
+  "version": "1.0.0",
+  "description": "CRM Kanban visual integrado ao PostgreSQL, Evolution API v2 e filas do n8n",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}

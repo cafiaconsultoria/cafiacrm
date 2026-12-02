@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CafiaCRM • Kanban WhatsApp</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">WA</div>
+      <div>
+        <h1>CafiaCRM Kanban</h1>
+        <p class="subtitle">Evolution API v2 + n8n + PostgreSQL</p>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi-pill">
+        <span class="kpi-label">Leads</span>
+        <strong id="kpi-leads">0</strong>
+      </div>
+      <div class="kpi-pill">
+        <span class="kpi-label">Pipeline</span>
+        <strong id="kpi-valor">R$ 0,00</strong>
+      </div>
+      <div class="kpi-pill">
+        <span class="kpi-label">Fila Pendente</span>
+        <strong id="kpi-fila">0</strong>
+      </div>
+      <div id="evo-status" class="status-pill status-unknown" title="Status da instância Evolution API">
+        <span class="dot"></span>
+        <span id="evo-status-text">WhatsApp: verificando...</span>
+      </div>
+    </div>
+
+    <div class="actions">
+      <input id="search-input" type="search" placeholder="Buscar nome ou telefone..." />
+      <button id="btn-refresh" class="btn btn-ghost" title="Atualizar quadro">Atualizar</button>
+      <button id="btn-queue" class="btn btn-secondary">Fila de Disparos</button>
+      <button id="btn-campaign" class="btn btn-primary-outline">Disparar Campanha</button>
+      <button id="btn-new-lead" class="btn btn-primary">+ Novo Lead</button>
+    </div>
+  </header>
+
+  <main class="board-wrapper">
+    <div id="kanban-board" class="kanban-board"></div>
+  </main>
+
+  <!-- Drawer de Detalhes e Chat do Lead -->
+  <aside id="lead-drawer" class="drawer hidden" aria-hidden="true">
+    <div class="drawer-backdrop" data-close-drawer></div>
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <h2 id="drawer-title">Detalhes do Lead</h2>
+          <p id="drawer-phone" class="muted"></p>
+        </div>
+        <button class="btn-icon" data-close-drawer aria-label="Fechar">&times;</button>
+      </div>
+
+      <div class="drawer-body">
+        <form id="lead-form" class="card-form">
+          <div class="form-row">
+            <label>
+              Nome
+              <input id="edit-nome" type="text" required />
+            </label>
+            <label>
+              Etapa do Funil (Kanban)
+              <select id="edit-status"></select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label>
+              Valor Estimado (R$)
+              <input id="edit-valor" type="number" step="0.01" min="0" />
+            </label>
+            <label>
+              Tags (separadas por vírgula)
+              <input id="edit-tags" type="text" placeholder="vip, inbound, proposta" />
+            </label>
+          </div>
+          <label>
+            Notas Internas
+            <textarea id="edit-notas" rows="2" placeholder="Observações do atendimento..."></textarea>
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Salvar Alterações</button>
+          </div>
+        </form>
+
+        <section class="chat-section">
+          <div class="chat-header">
+            <h3>Histórico WhatsApp</h3>
+            <button id="btn-reload-chat" type="button" class="btn btn-ghost btn-sm">Recarregar</button>
+          </div>
+          <div id="chat-messages" class="chat-messages"></div>
+
+          <form id="chat-send-form" class="chat-send-form">
+            <select id="chat-template-select">
+              <option value="">Usar template rápido...</option>
+            </select>
+            <div class="chat-input-row">
+              <textarea id="chat-input" rows="2" placeholder="Digite sua mensagem no WhatsApp..." required></textarea>
+              <button type="submit" class="btn btn-whatsapp">Enviar</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Modal Novo Lead -->
+  <div id="modal-new-lead" class="modal hidden">
+    <div class="modal-backdrop" data-close-modal="modal-new-lead"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Novo Lead</h3>
+        <button class="btn-icon" data-close-modal="modal-new-lead">&times;</button>
+      </div>
+      <form id="new-lead-form" class="card-form">
+        <label>
+          Nome
+          <input id="new-nome" type="text" placeholder="Ex: Carlos Eduardo" required />
+        </label>
+        <label>
+          Telefone (DDI + DDD + Número, somente dígitos)
+          <input id="new-telefone" type="text" placeholder="5511999998888" required />
+        </label>
+        <div class="form-row">
+          <label>
+            Coluna Inicial
+            <select id="new-status"></select>
+          </label>
+          <label>
+            Valor Estimado (R$)
+            <input id="new-valor" type="number" step="0.01" min="0" value="0" />
+          </label>
+        </div>
+        <label>
+          Tags (separadas por vírgula)
+          <input id="new-tags" type="text" placeholder="organico, indicacao" />
+        </label>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-new-lead">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Criar Lead</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Disparar Campanha -->
+  <div id="modal-campaign" class="modal hidden">
+    <div class="modal-backdrop" data-close-modal="modal-campaign"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Enfileirar Disparo em Massa (n8n)</h3>
+        <button class="btn-icon" data-close-modal="modal-campaign">&times;</button>
+      </div>
+      <form id="campaign-form" class="card-form">
+        <label>
+          Coluna do Kanban Alvo
+          <select id="campaign-stage" required></select>
+        </label>
+        <label>
+          Template de Mensagem (opcional)
+          <select id="campaign-template">
+            <option value="">Mensagem personalizada</option>
+          </select>
+        </label>
+        <label>
+          Texto da Mensagem (suporta <code>{{nome}}</code>)
+          <textarea id="campaign-message" rows="4" required placeholder="Olá {{nome}}, tudo bem?"></textarea>
+        </label>
+        <p class="hint">
+          Os registros serão inseridos na tabela <code>campanhas_disparo</code> com status <strong>pendente</strong>. O Fluxo 2 do n8n enviará com delay aleatório de 15s a 45s entre cada lead.
+        </p>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-campaign">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Enfileirar Disparos</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Fila de Disparos -->
+  <div id="modal-queue" class="modal hidden">
+    <div class="modal-backdrop" data-close-modal="modal-queue"></div>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>Últimos Disparos na Fila</h3>
+        <button class="btn-icon" data-close-modal="modal-queue">&times;</button>
+      </div>
+      <div class="table-wrap">
+        <table class="queue-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Lead</th>
+              <th>Status</th>
+              <th>Tentativas</th>
+              <th>Agendado</th>
+              <th>Enviado em</th>
+            </tr>
+          </thead>
+          <tbody id="queue-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

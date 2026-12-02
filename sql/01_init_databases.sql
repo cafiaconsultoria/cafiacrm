@@ -1,13 +1,13 @@
 -- ============================================================================
--- Script 01: Criação dos Bancos de Dados Isolados na Instância PostgreSQL
--- Executado automaticamente pelo entrypoint oficial do Postgres na 1ª subida.
+-- Script 01: Criação Idempotente dos Bancos de Dados na Instância PostgreSQL
+-- Usa \gexec do psql para evitar erro caso POSTGRES_DB já tenha criado um deles.
 -- ============================================================================
 
--- Banco dedicado à Evolution API (sessões, contatos, instâncias, webhooks)
-CREATE DATABASE evolution;
+SELECT 'CREATE DATABASE evolution'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'evolution')\gexec
 
--- Banco dedicado ao n8n (workflows, credenciais criptografadas, execuções)
-CREATE DATABASE n8n;
+SELECT 'CREATE DATABASE n8n'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'n8n')\gexec
 
--- Banco dedicado ao CRM WhatsApp (leads, funil Kanban, templates e disparos)
-CREATE DATABASE crm_whatsapp;
+SELECT 'CREATE DATABASE crm_whatsapp'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'crm_whatsapp')\gexec

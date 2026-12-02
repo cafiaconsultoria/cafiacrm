@@ -47,6 +47,8 @@ services:
   evolution-api:
     image: evoapicloud/evolution-api:v2.3.7
     restart: unless-stopped
+    env_file:
+      - .env
     dns:
       - 1.1.1.1
       - 8.8.8.8

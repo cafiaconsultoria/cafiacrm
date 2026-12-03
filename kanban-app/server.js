@@ -1,7 +1,8 @@
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
-const { Pool } = require('pg');
+const { pool, ensureEnterpriseSchema } = require('./db');
+const { createEnterpriseRouter } = require('./routes/enterprise');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -23,14 +24,6 @@ const KANBAN_STAGES = [
   'Fechado',
   'Perdido',
 ];
-
-const pool = new Pool({
-  host: process.env.PGHOST || 'postgres',
-  port: Number(process.env.PGPORT || 5432),
-  database: process.env.PGDATABASE || 'crm_whatsapp',
-  user: process.env.PGUSER || 'crm_admin',
-  password: process.env.PGPASSWORD || '',
-});
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -675,7 +668,10 @@ app.put('/api/admin/branding', requireAuth, requireRole('admin'), async (req, re
   }
 });
 
+app.use('/api/v2', createEnterpriseRouter({ requireAuth, requireRole }));
+
 ensureAuthAndSettingsSchema()
+  .then(() => ensureEnterpriseSchema())
   .then(() => {
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`CRM Kanban rodando na porta ${PORT}`);

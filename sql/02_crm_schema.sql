@@ -123,6 +123,32 @@ CREATE INDEX IF NOT EXISTS idx_historico_lead_data
     ON historico_mensagens (lead_id, criado_em DESC);
 
 -- ----------------------------------------------------------------------------
+-- 5. Tabelas de Autenticação, Tipos de Acesso e Identidade Visual
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS usuarios (
+    id         SERIAL PRIMARY KEY,
+    nome       VARCHAR(120) NOT NULL,
+    email      VARCHAR(160) NOT NULL UNIQUE,
+    senha_hash TEXT         NOT NULL,
+    role       VARCHAR(20)  NOT NULL DEFAULT 'atendente'
+               CHECK (role IN ('admin', 'gestor', 'atendente')),
+    ativo      BOOLEAN      NOT NULL DEFAULT TRUE,
+    criado_em  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS configuracoes_crm (
+    id            INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    nome_crm      VARCHAR(120) NOT NULL DEFAULT 'CafiaCRM Kanban',
+    subtitulo_crm VARCHAR(180) NOT NULL DEFAULT 'Evolution API v2 + n8n + PostgreSQL',
+    logo_url      TEXT,
+    atualizado_em TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO configuracoes_crm (id, nome_crm, subtitulo_crm)
+VALUES (1, 'CafiaCRM Kanban', 'Evolution API v2 + n8n + PostgreSQL')
+ON CONFLICT (id) DO NOTHING;
+
+-- ----------------------------------------------------------------------------
 -- 5. Views para Visualização Kanban e Relatórios de Disparo
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE VIEW vw_kanban_funil AS
